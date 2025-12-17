@@ -72,7 +72,7 @@ func credsFromDefault(creds *auth.Credentials, opts *Options) (*auth.Credentials
 			ProjectIDProvider:      auth.CredentialsPropertyFunc(creds.ProjectID),
 			UniverseDomainProvider: auth.CredentialsPropertyFunc(creds.UniverseDomain),
 		}), nil
-	case credentials.ImpersonatedServiceAccount, credentials.ExternalAccount:
+	case credentials.ImpersonatedServiceAccount:
 		type url struct {
 			ServiceAccountImpersonationURL string `json:"service_account_impersonation_url"`
 		}
@@ -88,6 +88,49 @@ func credsFromDefault(creds *auth.Credentials, opts *Options) (*auth.Credentials
 			IncludeEmail:    true,
 			Client:          opts.client(),
 			Credentials:     creds,
+			Logger:          internallog.New(opts.Logger),
+		}
+		idTokenCreds, err := impersonate.NewIDTokenCredentials(&config)
+		if err != nil {
+			return nil, err
+		}
+		return auth.NewCredentials(&auth.CredentialsOptions{
+			TokenProvider:          idTokenCreds,
+			JSON:                   b,
+			ProjectIDProvider:      auth.CredentialsPropertyFunc(creds.ProjectID),
+			UniverseDomainProvider: auth.CredentialsPropertyFunc(creds.UniverseDomain),
+			QuotaProjectIDProvider: auth.CredentialsPropertyFunc(creds.QuotaProjectID),
+		}), nil
+	case credentials.ExternalAccount:
+		f, err := credsfile.ParseExternalAccount(b)
+		if err != nil {
+			return nil, err
+		}
+		if f.ServiceAccountImpersonationURL == "" {
+			return auth.NewCredentials(&auth.CredentialsOptions{
+				TokenProvider:          creds.TokenProvider,
+				JSON:                   b,
+				ProjectIDProvider:      auth.CredentialsPropertyFunc(creds.ProjectID),
+				UniverseDomainProvider: auth.CredentialsPropertyFunc(creds.UniverseDomain),
+				QuotaProjectIDProvider: auth.CredentialsPropertyFunc(creds.QuotaProjectID),
+			}), nil
+		}
+		// Use the base token provider (pre-impersonation) for ID token impersonation
+		account := filepath.Base(f.ServiceAccountImpersonationURL)
+		account = strings.Split(account, ":")[0]
+		baseCreds := creds
+		if baseTP, ok := creds.BaseTokenProvider; ok {
+			baseCreds = auth.NewCredentials(&auth.CredentialsOptions{
+				TokenProvider: baseTP,
+				JSON:          b,
+			})
+		}
+		config := impersonate.IDTokenOptions{
+			Audience:        opts.Audience,
+			TargetPrincipal: account,
+			IncludeEmail:    true,
+			Client:          opts.client(),
+			Credentials:     baseCreds,
 			Logger:          internallog.New(opts.Logger),
 		}
 		idTokenCreds, err := impersonate.NewIDTokenCredentials(&config)

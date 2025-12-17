@@ -198,6 +198,16 @@ func (c *Credentials) UniverseDomain(ctx context.Context) (string, error) {
 	return v, err
 }
 
+func (c *Credentials) BaseTokenProvider() TokenProvider {
+	if c == nil || c.TokenProvider == nil {
+		return nil
+	}
+	if ctp, ok := c.TokenProvider.(*cachedTokenProvider); ok {
+		return ctp.tp
+	}
+	return nil
+}
+
 // CredentialsPropertyProvider provides an implementation to fetch a property
 // value for [Credentials].
 type CredentialsPropertyProvider interface {
